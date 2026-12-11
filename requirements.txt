@@ -1,0 +1,6 @@
+python-telegram-bot[job-queue,socks]>=21.6,<23
+jdatetime>=5.0
+python-dotenv>=1.0
+tzdata
+# اختیاری: صدای تلفظ با /pronounce (و ENABLE_TTS=1)
+# gTTS>=2.5
