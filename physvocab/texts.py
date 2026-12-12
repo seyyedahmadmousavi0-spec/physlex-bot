@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 from . import jalali
 from .db import Chat
+from .quiz import ltr, pronunciation, rtl
 from .textutil import esc, fa_num, pct
 from .words import CATEGORIES, LEVELS, Word
 
@@ -52,30 +53,36 @@ def cat_line(word: Word) -> str:
 
 
 def reveal_text(word: Word, total: int, correct: int, first_name: str | None, streaks: list, review: bool) -> str:
-    lines = [f"🔔 <b>{'پاسخ مرور' if review else 'پاسخ کلمه‌ی امروز'}</b>", ""]
-    lines.append(f"<b>{esc(word.term)}</b> = <b>{esc(word.fa_display)}</b>")
-    lines.append(cat_line(word))
+    """Answer post. Every line is in one language: English lines left-to-right, Persian lines right-to-left."""
+    head = "پاسخ مرور" if review else "پاسخ کلمه‌ی امروز"
+    lines = [rtl(f"🔔 <b>{head}</b>"), "",
+             ltr(f"<b>{esc(word.term)}</b>"),
+             rtl(f"<b>{esc(word.fa_display)}</b>")]
+    pron = pronunciation(word)
+    if pron:
+        lines.append(rtl(f"🗣 تلفظ: {esc(pron)}"))
+    lines.append(rtl(cat_line(word)))
     lines.append("")
     if word.def_en:
-        lines.append(f"📖 {esc(word.def_en)}")
+        lines.append(ltr(f"📖 {esc(word.def_en)}"))
     if word.def_fa:
-        lines.append(f"📘 {esc(word.def_fa)}")
+        lines.append(rtl(f"📘 {esc(word.def_fa)}"))
     if word.example:
-        lines.append(f"✏️ <i>{esc(word.example)}</i>")
+        lines.append(ltr(f"✏️ <i>{esc(word.example)}</i>"))
     if word.etymology:
-        lines.append(f"🌱 {esc(word.etymology)}")
-    lines.append(f"🔊 تلفظ و ریشه‌شناسی: {links(word.term)}")
+        lines.append(ltr(f"🌱 {esc(word.etymology)}"))
+    lines.append(ltr(f"🔊 {links(word.term)}"))
     lines.append("")
     if total <= 0:
-        lines.append("📊 این بار کسی جواب نداد 😅")
+        lines.append(rtl("📊 این بار کسی جواب نداد 😅"))
     else:
         rate = correct / total
-        lines.append(f"📊 {pct(rate)} از {fa_num(total)} نفر درست جواب دادند — {difficulty_label(rate)}")
+        lines.append(rtl(f"📊 {pct(rate)} از {fa_num(total)} نفر درست جواب دادند — {difficulty_label(rate)}"))
         if first_name:
-            lines.append(f"🥇 سریع‌ترین پاسخ درست: {esc(first_name)}")
+            lines.append(rtl(f"🥇 سریع‌ترین پاسخ درست: {esc(first_name)}"))
         if streaks:
             s = "، ".join(f"{esc(n)} ({fa_num(k)} روز)" for n, k in streaks)
-            lines.append(f"🔥 استریک: {s}")
+            lines.append(rtl(f"🔥 استریک: {s}"))
     return "\n".join(lines)
 
 
@@ -96,8 +103,9 @@ def top_text(title: str, rows) -> str:
 
 def weekly_text(start: date, end: date, polls, rows, hardest) -> str:
     lines = [f"📅 <b>مرور هفتگی واژه‌ها</b>", f"{jalali.fmt(start)} تا {jalali.fmt(end)}", "", "📚 <b>کلمه‌های این هفته</b>"]
-    for p in polls:
-        lines.append(f"• <b>{esc(p['term'])}</b> — {esc(p['fa'])}")
+    for p in polls:                                   # English and Persian on separate lines
+        lines.append(ltr(f"• <b>{esc(p['term'])}</b>"))
+        lines.append(rtl(f"   {esc(p['fa'])}"))
     if hardest is not None:
         r = hardest["correct_votes"] / hardest["total_votes"]
         lines += ["", f"😅 سخت‌ترین کلمه: <b>{esc(hardest['term'])}</b> ({pct(r)} درست)"]

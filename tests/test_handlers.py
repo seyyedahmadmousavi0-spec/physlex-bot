@@ -199,7 +199,7 @@ def test_review_command_uses_personal_mistakes(app, db, chat):
     r = call(handlers.cmd_review, app, chat, 3, "/review")
     assert r == [] and len(app.bot.polls) == n + 1
     sent_q = app.bot.polls[-1][1]["question"]
-    assert "Review" in sent_q
+    assert "Review" in sent_q or "مرور" in sent_q
     # once answered correctly later, it disappears from the list
     db.record_answer("poll-x", 3, -100, 0, True, "2999-01-01T00:00:00+00:00")
     # (different poll id needs a poll row for the join) -> create one on the same word

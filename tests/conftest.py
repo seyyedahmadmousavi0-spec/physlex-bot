@@ -65,3 +65,11 @@ def app(db, cfg):
 @pytest.fixture
 def rng():
     return random.Random(1234)
+
+
+@pytest.fixture(autouse=True)
+def _reset_pron_hook():
+    from physvocab import quiz
+    quiz.PRON_LOOKUP = None
+    yield
+    quiz.PRON_LOOKUP = None

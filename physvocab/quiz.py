@@ -12,11 +12,33 @@ from .words import CATEGORIES, MAX_DEF_EN_FOR_QUIZ, Word
 DIRECTIONS = ("en2fa", "fa2en", "def2term")
 DIRECTION_WEIGHTS = {"en2fa": 0.4, "fa2en": 0.3, "def2term": 0.3}
 
-HEADERS = {
-    "daily": "📘 کلمه‌ی امروز · Word of the Day",
-    "review": "🔁 مرور · Review Time",
-    "practice": "🎲 تمرین · Practice",
-}
+# One language per line. Headers follow the language of the question itself.
+HEADERS_EN = {"daily": "Word of the Day", "review": "Review Time", "practice": "Practice"}
+HEADERS_FA = {"daily": "کلمه‌ی امروز", "review": "مرور", "practice": "تمرین"}
+
+RLM, LRM = "\u200f", "\u200e"
+
+
+def rtl(line: str) -> str:
+    """Force a right-to-left paragraph (Persian line). Telegram otherwise guesses from the first letter."""
+    return RLM + line
+
+
+def ltr(line: str) -> str:
+    """Force a left-to-right paragraph (English line)."""
+    return LRM + line
+
+
+# Optional hook: the owner-panel add-on sets this to a function word -> Persian pronunciation ("" if none).
+PRON_LOOKUP = None
+
+
+def pronunciation(word) -> str:
+    try:
+        return (PRON_LOOKUP(word) if PRON_LOOKUP else "") or ""
+    except Exception:
+        return ""
+
 
 REVIEW_INTERVALS_DAYS = [3, 7, 14]      # stage 1, 2, 3
 REVIEW_PASS_RATE = 0.6
@@ -54,25 +76,35 @@ def pick_direction(word: Word, rng: random.Random) -> str:
 
 
 def build_question(word: Word, direction: str, kind: str) -> str:
-    cat_fa, _cat_en, emoji = CATEGORIES.get(word.category, ("", "", "🔹"))
-    head = f"{HEADERS.get(kind, HEADERS['practice'])}\n{emoji} {cat_fa}"
-    if direction == "en2fa":
-        body = f"🇬🇧  {word.term}\n\nمعادل فارسی کدام است؟\nWhat is the Persian equivalent?"
-    elif direction == "fa2en":
-        body = f"🇮🇷  {word.fa}\n\nمعادل انگلیسی کدام است؟\nWhich English term is this?"
-    elif direction == "def2term":
-        body = (f"🧠 “{word.def_en}”\n\nکدام اصطلاح با این تعریف می‌خواند؟\n"
-                "Which term matches this definition?")
+    """The poll question is written in ONE language (the language of the term being asked),
+    one idea per line, every line with an explicit direction mark. No flags and no curly quotes:
+    flag emoji count as strong left-to-right characters and quotes attach to the wrong side."""
+    cat_fa, cat_en, emoji = CATEGORIES.get(word.category, ("", "", "🔹"))
+    if direction == "fa2en":
+        lines = [rtl(f"{emoji} {HEADERS_FA.get(kind, HEADERS_FA['practice'])} · {cat_fa}"),
+                 rtl(f"🔤 {word.fa}"),
+                 rtl("معادل انگلیسی این اصطلاح کدام است؟")]
     else:
-        raise ValueError(f"unknown direction {direction!r}")
-    return clip(f"{head}\n\n{body}", Q_LIMIT)
+        head = ltr(f"{emoji} {HEADERS_EN.get(kind, HEADERS_EN['practice'])} · {cat_en}")
+        if direction == "en2fa":
+            lines = [head, ltr(f"🔤 {word.term}"), ltr("Which Persian term is its equivalent?")]
+        elif direction == "def2term":
+            lines = [head, ltr(f"🧠 {word.def_en}"), ltr("Which term matches this definition?")]
+        else:
+            raise ValueError(f"unknown direction {direction!r}")
+    return clip("\n".join(lines), Q_LIMIT)
 
 
 def build_explanation(word: Word) -> str:
-    text = f"✅ {word.term} = {word.fa}"
+    """Shown by Telegram after a vote (max 200 chars / 3 lines): English line, then Persian lines."""
+    persian = word.fa
+    pron = pronunciation(word)
+    if pron:
+        persian += f" · 🗣 {pron}"
+    lines = [ltr(f"✅ {word.term}"), rtl(persian)]
     if word.def_fa:
-        text += f"\n{word.def_fa}"
-    return clip(text, EXPL_LIMIT, max_newlines=2)
+        lines.append(rtl(word.def_fa))
+    return clip("\n".join(lines), EXPL_LIMIT, max_newlines=2)
 
 
 def option_text(word: Word, direction: str) -> str:

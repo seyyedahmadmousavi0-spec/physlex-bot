@@ -20,7 +20,7 @@ from telegram.error import BadRequest, Forbidden, TelegramError
 from telegram.ext import (ApplicationHandlerStop, CallbackQueryHandler, ChatMemberHandler, CommandHandler,
                           MessageHandler, TypeHandler, filters)
 
-from . import engine, quiz, texts
+from . import engine, quiz
 from .config import normalize_hhmm
 from .textutil import clip, esc, fa_num
 from .words import CATEGORIES, LEVELS
@@ -34,8 +34,6 @@ STATUS_LABEL = {"pending": "⏳ در انتظار", "approved": "✅ تأیید 
                 "blocked": "🚫 مسدود"}
 STATUS_ICON = {"pending": "⏳", "approved": "✅", "rejected": "❌", "blocked": "🚫"}
 FILTERS = {"all": None, "ap": "approved", "pe": "pending", "rj": "rejected", "bl": "blocked"}
-
-_ORIGINALS: dict = {}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS owner_groups(
@@ -354,16 +352,8 @@ def _name(user) -> str:
 async def gate(update: Update, context) -> None:
     """Block every command in a group that the owner has not approved."""
     p = _panel(context)
-    if p is None:
-        return
-    answer = getattr(update, "poll_answer", None)
-    if answer is not None:
-        poll = p.db.get_poll(answer.poll_id)
-        if poll and poll.chat_id < 0 and not p.is_approved(poll.chat_id):
-            raise ApplicationHandlerStop
-        return
-    chat, msg = update.effective_chat, update.effective_message
-    if chat is None or chat.type not in GROUP_TYPES or msg is None:
+    chat, msg = update.effective_chat, update.message
+    if p is None or chat is None or chat.type not in GROUP_TYPES or msg is None:
         return
     if not (msg.text or "").startswith("/") or p.is_approved(chat.id):
         return
@@ -546,8 +536,7 @@ async def _show(q, text: str, kb: Markup | None = None) -> None:
 async def on_callback(update: Update, context) -> None:
     q = update.callback_query
     p = _panel(context)
-    chat = update.effective_chat
-    if p is None or q.from_user.id not in p.owners or chat is None or chat.type != "private":
+    if p is None or q.from_user.id not in p.owners:
         await q.answer("⛔️ فقط مالک ربات", show_alert=True)
         return
     parts = q.data.split(":")
@@ -591,9 +580,7 @@ async def on_callback(update: Update, context) -> None:
     elif act == "pn" and cid is not None:
         chat = p.db.get_chat(cid)
         now = engine.now_local(p.cfg)
-        if not p.is_approved(cid):
-            note = "این گروه مجوز فعال ندارد."
-        elif chat is None:
+        if chat is None:
             note = "این گروه هنوز /setup نشده."
         elif p.db.daily_poll_for_day(cid, now.date().isoformat()):
             note = "کوییز امروز قبلاً ارسال شده است."
@@ -657,9 +644,6 @@ async def on_callback(update: Update, context) -> None:
 # installation
 # ---------------------------------------------------------------------------
 def install(app) -> Panel | None:
-    installed = app.bot_data.get("owner_panel")
-    if installed is not None:
-        return installed
     cfg = app.bot_data["cfg"]
     if not cfg.owner_ids:
         log.warning("owner_panel: OWNER_IDS is empty – the panel and the approval gate are DISABLED")
@@ -672,44 +656,8 @@ def install(app) -> Panel | None:
         return [c for c in p.raw_list_chats(enabled_only) if p.is_approved(c.chat_id)]
     p.db.list_chats = approved_only
 
-    original_reveal_poll = _ORIGINALS.setdefault("reveal_poll", engine.reveal_poll)
-
-    async def reveal_approved(application, poll, today=None):
-        panel = application.bot_data.get("owner_panel")
-        if panel is None or panel.is_approved(poll.chat_id):
-            await original_reveal_poll(application, poll, today)
-
-    engine.reveal_poll = reveal_approved
-
-    # 2) Persian pronunciation inside poll explanations and answer posts
-    #    (always wrap the *original* functions, so calling install() twice never stacks patches)
-    original_explanation = _ORIGINALS.setdefault("explanation", quiz.build_explanation)
-
-    def explanation_with_pron(word):
-        pron = p.pron_for(word)
-        if not pron:
-            return original_explanation(word)
-        text = f"✅ {word.term} = {word.fa}\n🗣 {pron}"
-        if word.def_fa:
-            text += f"\n{word.def_fa}"
-        return clip(text, quiz.EXPL_LIMIT, max_newlines=2)
-    quiz.build_explanation = explanation_with_pron
-
-    original_reveal = _ORIGINALS.setdefault("reveal", texts.reveal_text)
-
-    def reveal_with_pron(word, *args, **kwargs):
-        text = original_reveal(word, *args, **kwargs)
-        pron = p.pron_for(word)
-        if not pron:
-            return text
-        lines = text.split("\n")
-        marker = f"<b>{esc(word.term)}</b>"
-        for i, line in enumerate(lines):
-            if line.startswith(marker):
-                lines.insert(i + 1, f"🗣 تلفظ: <b>{esc(pron)}</b>")
-                break
-        return "\n".join(lines)
-    texts.reveal_text = reveal_with_pron
+    # 2) Persian pronunciation: quiz.py / texts.py call this hook when they build explanations and answer posts
+    quiz.PRON_LOOKUP = p.pron_for
 
     # 3) handlers: gate first (-2), then the owner features (-1), before the bot's own handlers (0)
     app.add_handler(TypeHandler(Update, gate), group=-2)
