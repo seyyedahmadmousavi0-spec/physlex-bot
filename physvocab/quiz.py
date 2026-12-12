@@ -13,16 +13,10 @@ DIRECTIONS = ("en2fa", "fa2en", "def2term")
 DIRECTION_WEIGHTS = {"en2fa": 0.4, "fa2en": 0.3, "def2term": 0.3}
 
 HEADERS = {
-    "daily": ("📘 کلمه‌ی امروز", "Word of the Day"),
-    "review": ("🔁 مرور", "Review Time"),
-    "practice": ("🎲 تمرین", "Practice"),
+    "daily": "📘 کلمه‌ی امروز · Word of the Day",
+    "review": "🔁 مرور · Review Time",
+    "practice": "🎲 تمرین · Practice",
 }
-
-# A direction mark sets the line's base direction; an isolate keeps its punctuation
-# with the text if a Telegram client lays out adjacent lines as one paragraph.
-LTR_LINE = "\u200e\u2066"
-RTL_LINE = "\u200f\u2067"
-END_ISOLATE = "\u2069"
 
 REVIEW_INTERVALS_DAYS = [3, 7, 14]      # stage 1, 2, 3
 REVIEW_PASS_RATE = 0.6
@@ -61,21 +55,17 @@ def pick_direction(word: Word, rng: random.Random) -> str:
 
 def build_question(word: Word, direction: str, kind: str) -> str:
     cat_fa, _cat_en, emoji = CATEGORIES.get(word.category, ("", "", "🔹"))
-    title_fa, title_en = HEADERS.get(kind, HEADERS["practice"])
+    head = f"{HEADERS.get(kind, HEADERS['practice'])}\n{emoji} {cat_fa}"
     if direction == "en2fa":
-        label, stem = f"{LTR_LINE}🇬🇧 ", word.term
-        prompt_fa, prompt_en = "معادل فارسی کدام است؟", "What is the Persian equivalent?"
+        body = f"🇬🇧  {word.term}\n\nمعادل فارسی کدام است؟\nWhat is the Persian equivalent?"
     elif direction == "fa2en":
-        label, stem = f"{RTL_LINE}🇮🇷 ", word.fa
-        prompt_fa, prompt_en = "معادل انگلیسی کدام است؟", "Which English term is this?"
+        body = f"🇮🇷  {word.fa}\n\nمعادل انگلیسی کدام است؟\nWhich English term is this?"
     elif direction == "def2term":
-        label, stem = f"{LTR_LINE}🧠 ", word.def_en
-        prompt_fa, prompt_en = "کدام اصطلاح با این تعریف می‌خواند؟", "Which term matches this definition?"
+        body = (f"🧠 “{word.def_en}”\n\nکدام اصطلاح با این تعریف می‌خواند؟\n"
+                "Which term matches this definition?")
     else:
         raise ValueError(f"unknown direction {direction!r}")
-    head = f"{RTL_LINE}{title_fa} · {emoji} {cat_fa} · {prompt_fa}{END_ISOLATE}\n{label}"
-    tail = f"{END_ISOLATE}\n{LTR_LINE}{title_en} · {prompt_en}{END_ISOLATE}"
-    return head + clip(" ".join(stem.splitlines()), Q_LIMIT - len(head) - len(tail)) + tail
+    return clip(f"{head}\n\n{body}", Q_LIMIT)
 
 
 def build_explanation(word: Word) -> str:
