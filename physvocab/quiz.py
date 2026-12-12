@@ -55,17 +55,23 @@ def pick_direction(word: Word, rng: random.Random) -> str:
 
 def build_question(word: Word, direction: str, kind: str) -> str:
     cat_fa, _cat_en, emoji = CATEGORIES.get(word.category, ("", "", "🔹"))
-    head = f"{HEADERS.get(kind, HEADERS['practice'])}\n{emoji} {cat_fa}"
+    title_fa, title_en = HEADERS.get(kind, HEADERS["practice"]).split(" · ", 1)
+    # Direction marks and isolates keep punctuation in its own language block.
+    persian_line = f"\u200f\u2067{title_fa} · {emoji} {cat_fa}"
+    english_line = f"\u2069\n\u200e\u2066{title_en}"
     if direction == "en2fa":
-        body = f"🇬🇧  {word.term}\n\nمعادل فارسی کدام است؟\nWhat is the Persian equivalent?"
+        head = f"{persian_line} · معادل فارسی کدام است؟{english_line} · 🇬🇧 "
+        stem, tail = word.term, " · What is the Persian equivalent?"
     elif direction == "fa2en":
-        body = f"🇮🇷  {word.fa}\n\nمعادل انگلیسی کدام است؟\nWhich English term is this?"
+        head = f"{persian_line} · 🇮🇷 "
+        stem, tail = word.fa, f" · معادل انگلیسی کدام است؟{english_line} · Which English term is this?"
     elif direction == "def2term":
-        body = (f"🧠 “{word.def_en}”\n\nکدام اصطلاح با این تعریف می‌خواند؟\n"
-                "Which term matches this definition?")
+        head = f"{persian_line} · کدام اصطلاح با این تعریف می‌خواند؟{english_line} · 🧠 “"
+        stem, tail = word.def_en, "” · Which term matches this definition?"
     else:
         raise ValueError(f"unknown direction {direction!r}")
-    return clip(f"{head}\n\n{body}", Q_LIMIT)
+    tail += "\u2069"
+    return head + clip(" ".join(stem.splitlines()), Q_LIMIT - len(head) - len(tail)) + tail
 
 
 def build_explanation(word: Word) -> str:
