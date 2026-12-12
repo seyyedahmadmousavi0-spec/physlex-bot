@@ -6,16 +6,16 @@ from dataclasses import dataclass
 from datetime import date
 
 from .db import DB, Chat
-from .textutil import clip, norm_fa
+from .textutil import LRM, RLM, clip, norm_fa
 from .words import CATEGORIES, MAX_DEF_EN_FOR_QUIZ, Word
 
 DIRECTIONS = ("en2fa", "fa2en", "def2term")
 DIRECTION_WEIGHTS = {"en2fa": 0.4, "fa2en": 0.3, "def2term": 0.3}
 
 HEADERS = {
-    "daily": "📘 کلمه‌ی امروز · Word of the Day",
-    "review": "🔁 مرور · Review Time",
-    "practice": "🎲 تمرین · Practice",
+    "daily": ("📘 کلمه‌ی امروز", "Word of the Day"),
+    "review": ("🔁 مرور", "Review Time"),
+    "practice": ("🎲 تمرین", "Practice"),
 }
 
 REVIEW_INTERVALS_DAYS = [3, 7, 14]      # stage 1, 2, 3
@@ -55,23 +55,31 @@ def pick_direction(word: Word, rng: random.Random) -> str:
 
 def build_question(word: Word, direction: str, kind: str) -> str:
     cat_fa, _cat_en, emoji = CATEGORIES.get(word.category, ("", "", "🔹"))
-    head = f"{HEADERS.get(kind, HEADERS['practice'])}\n{emoji} {cat_fa}"
+    title_fa, title_en = HEADERS.get(kind, HEADERS["practice"])
     if direction == "en2fa":
-        body = f"🇬🇧  {word.term}\n\nمعادل فارسی کدام است؟\nWhat is the Persian equivalent?"
+        label, stem = f"{LRM}🇬🇧", word.term
+        prompt_fa, prompt_en = "معادل فارسی کدام است؟", "What is the Persian equivalent?"
     elif direction == "fa2en":
-        body = f"🇮🇷  {word.fa}\n\nمعادل انگلیسی کدام است؟\nWhich English term is this?"
+        label, stem = f"{RLM}🇮🇷", word.fa
+        prompt_fa, prompt_en = "معادل انگلیسی کدام است؟", "Which English term is this?"
     elif direction == "def2term":
-        body = (f"🧠 “{word.def_en}”\n\nکدام اصطلاح با این تعریف می‌خواند؟\n"
-                "Which term matches this definition?")
+        label, stem = f"{LRM}🧠", word.def_en
+        prompt_fa, prompt_en = "کدام اصطلاح با این تعریف می‌خواند؟", "Which term matches this definition?"
     else:
         raise ValueError(f"unknown direction {direction!r}")
-    return clip(f"{head}\n\n{body}", Q_LIMIT)
+    head = f"{RLM}{title_fa}\n{LRM}{title_en}\n{RLM}{emoji} {cat_fa}\n\n{label} "
+    tail = f"\n\n{RLM}{prompt_fa}\n{LRM}{prompt_en}"
+    return head + clip(" ".join(stem.splitlines()), Q_LIMIT - len(head) - len(tail)) + tail
 
 
-def build_explanation(word: Word) -> str:
-    text = f"✅ {word.term} = {word.fa}"
+def build_explanation(word: Word, *, pronunciation: str = "") -> str:
+    term = " ".join(word.term.splitlines())
+    equivalent = " ".join(word.fa.splitlines())
+    text = f"{LRM}✅ {term}\n{RLM}{equivalent}"
+    if pronunciation:
+        text += " · 🗣 " + " ".join(pronunciation.splitlines())
     if word.def_fa:
-        text += f"\n{word.def_fa}"
+        text += f"\n{RLM}{word.def_fa}"
     return clip(text, EXPL_LIMIT, max_newlines=2)
 
 

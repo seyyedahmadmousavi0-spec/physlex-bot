@@ -1,4 +1,5 @@
 import random
+from dataclasses import replace
 from pathlib import Path
 
 from physvocab.quiz import (DIRECTIONS, available_directions, build_explanation, build_options,
@@ -50,14 +51,28 @@ def test_confusables_are_preferred():
 
 def test_question_mentions_bilingual_prompt():
     w = WORDS[0]
-    assert "Word of the Day" in build_question(w, "en2fa", "daily")
-    assert "Review" in build_question(w, "fa2en", "review")
-    assert "Practice" in build_question(w, "def2term", "practice")
+    en2fa = build_question(w, "en2fa", "daily").splitlines()
+    assert en2fa[0].startswith("\u200f📘")
+    assert en2fa[1] == "\u200eWord of the Day"
+    assert en2fa[-2:] == ["\u200fمعادل فارسی کدام است؟", "\u200eWhat is the Persian equivalent?"]
+
+    fa2en = build_question(w, "fa2en", "review").splitlines()
+    assert fa2en[1] == "\u200eReview Time"
+    assert f"\u200f🇮🇷 {w.fa}" in fa2en
+
+    long_word = replace(w, def_en="A" * 150)
+    def2term = build_question(long_word, "def2term", "practice")
+    assert len(def2term) <= 290
+    assert def2term.splitlines()[1] == "\u200ePractice"
+    assert def2term.endswith("\u200eWhich term matches this definition?")
 
 
 def test_explanation_contains_answer():
     w = next(x for x in WORDS if x.term == "eigenvalue")
-    assert "مقدار ویژه" in build_explanation(w)
+    explanation = build_explanation(w).splitlines()
+    assert explanation[0] == "\u200e✅ eigenvalue"
+    assert explanation[1] == "\u200fمقدار ویژه"
+    assert explanation[2].startswith("\u200f")
 
 
 def test_no_repeat_until_all_words_used(db, rng):

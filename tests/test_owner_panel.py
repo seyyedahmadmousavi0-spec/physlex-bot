@@ -334,6 +334,8 @@ def test_reveal_has_pronunciation_exactly_once_even_after_double_install(app, db
     run(engine.run_tick(app, D))
     run(engine.run_tick(app, D + timedelta(hours=3, minutes=1)))
     text = app.bot.sent[-1][1]
+    assert text.splitlines()[2].startswith("\u200e<b>")
+    assert text.splitlines()[3].startswith("\u200f<b>")
     assert text.count("🗣 تلفظ:") == 1
 
 

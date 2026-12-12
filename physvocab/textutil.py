@@ -4,6 +4,9 @@ from __future__ import annotations
 import html
 import re
 
+LRM = "\u200e"  # Left-to-right mark
+RLM = "\u200f"  # Right-to-left mark
+
 _TO_FA = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
 _TO_ASCII = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
 
@@ -32,7 +35,7 @@ def norm_fa(s: str) -> str:
     """Normalise Persian text for comparisons (Arabic yeh/kaf, ZWNJ, case, spaces)."""
     s = (s or "")
     s = s.replace("ي", "ی").replace("ك", "ک").replace("ۀ", "ه").replace("ة", "ه")
-    s = s.replace("\u200c", " ").replace("\u200f", "").replace("\u200e", "")
+    s = s.replace("\u200c", " ").replace(RLM, "").replace(LRM, "")
     return re.sub(r"\s+", " ", s).strip().lower()
 
 
