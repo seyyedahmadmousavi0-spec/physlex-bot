@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from . import jalali
 from .db import Chat
-from .textutil import LRM, RLM, esc, fa_num, pct
+from .textutil import esc, fa_num, pct
 from .words import CATEGORIES, LEVELS, Word
 
 MEDALS = ["🥇", "🥈", "🥉"]
@@ -51,21 +51,17 @@ def cat_line(word: Word) -> str:
     return f"{emoji} {esc(fa)} · {esc(LEVELS.get(word.level, ''))}"
 
 
-def reveal_text(word: Word, total: int, correct: int, first_name: str | None, streaks: list, review: bool,
-                *, pronunciation: str = "") -> str:
+def reveal_text(word: Word, total: int, correct: int, first_name: str | None, streaks: list, review: bool) -> str:
     lines = [f"🔔 <b>{'پاسخ مرور' if review else 'پاسخ کلمه‌ی امروز'}</b>", ""]
-    lines.append(f"{LRM}<b>{esc(word.term)}</b>")
-    lines.append(f"{RLM}<b>{esc(word.fa_display)}</b>")
-    if pronunciation:
-        lines.append(f"{RLM}🗣 تلفظ: <b>{esc(pronunciation)}</b>")
+    lines.append(f"<b>{esc(word.term)}</b> = <b>{esc(word.fa_display)}</b>")
     lines.append(cat_line(word))
     lines.append("")
     if word.def_en:
-        lines.append(f"{LRM}📖 {esc(word.def_en)}")
+        lines.append(f"📖 {esc(word.def_en)}")
     if word.def_fa:
-        lines.append(f"{RLM}📘 {esc(word.def_fa)}")
+        lines.append(f"📘 {esc(word.def_fa)}")
     if word.example:
-        lines.append(f"{LRM}✏️ <i>{esc(word.example)}</i>")
+        lines.append(f"✏️ <i>{esc(word.example)}</i>")
     if word.etymology:
         lines.append(f"🌱 {esc(word.etymology)}")
     lines.append(f"🔊 تلفظ و ریشه‌شناسی: {links(word.term)}")

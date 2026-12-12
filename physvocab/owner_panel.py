@@ -686,13 +686,29 @@ def install(app) -> Panel | None:
     original_explanation = _ORIGINALS.setdefault("explanation", quiz.build_explanation)
 
     def explanation_with_pron(word):
-        return original_explanation(word, pronunciation=p.pron_for(word))
+        pron = p.pron_for(word)
+        if not pron:
+            return original_explanation(word)
+        text = f"✅ {word.term} = {word.fa}\n🗣 {pron}"
+        if word.def_fa:
+            text += f"\n{word.def_fa}"
+        return clip(text, quiz.EXPL_LIMIT, max_newlines=2)
     quiz.build_explanation = explanation_with_pron
 
     original_reveal = _ORIGINALS.setdefault("reveal", texts.reveal_text)
 
     def reveal_with_pron(word, *args, **kwargs):
-        return original_reveal(word, *args, pronunciation=p.pron_for(word), **kwargs)
+        text = original_reveal(word, *args, **kwargs)
+        pron = p.pron_for(word)
+        if not pron:
+            return text
+        lines = text.split("\n")
+        marker = f"<b>{esc(word.term)}</b>"
+        for i, line in enumerate(lines):
+            if line.startswith(marker):
+                lines.insert(i + 1, f"🗣 تلفظ: <b>{esc(pron)}</b>")
+                break
+        return "\n".join(lines)
     texts.reveal_text = reveal_with_pron
 
     # 3) handlers: gate first (-2), then the owner features (-1), before the bot's own handlers (0)

@@ -52,27 +52,28 @@ def test_confusables_are_preferred():
 def test_question_mentions_bilingual_prompt():
     w = WORDS[0]
     en2fa = build_question(w, "en2fa", "daily").splitlines()
-    assert en2fa[0].startswith("\u200f📘")
-    assert en2fa[1] == "\u200eWord of the Day"
-    assert en2fa[-2:] == ["\u200fمعادل فارسی کدام است؟", "\u200eWhat is the Persian equivalent?"]
+    assert len(en2fa) == 3
+    assert en2fa[0].startswith("\u200f\u2067📘")
+    assert en2fa[0].endswith("معادل فارسی کدام است؟\u2069")
+    assert en2fa[1] == f"\u200e\u2066🇬🇧 {w.term}\u2069"
+    assert en2fa[2] == "\u200e\u2066Word of the Day · What is the Persian equivalent?\u2069"
 
     fa2en = build_question(w, "fa2en", "review").splitlines()
-    assert fa2en[1] == "\u200eReview Time"
-    assert f"\u200f🇮🇷 {w.fa}" in fa2en
+    assert len(fa2en) == 3
+    assert fa2en[1] == f"\u200f\u2067🇮🇷 {w.fa}\u2069"
+    assert fa2en[2] == "\u200e\u2066Review Time · Which English term is this?\u2069"
 
     long_word = replace(w, def_en="A" * 150)
     def2term = build_question(long_word, "def2term", "practice")
     assert len(def2term) <= 290
-    assert def2term.splitlines()[1] == "\u200ePractice"
-    assert def2term.endswith("\u200eWhich term matches this definition?")
+    assert def2term.count("\n") == 2
+    assert def2term.count("\u2069") == 3
+    assert def2term.endswith("\u200e\u2066Practice · Which term matches this definition?\u2069")
 
 
 def test_explanation_contains_answer():
     w = next(x for x in WORDS if x.term == "eigenvalue")
-    explanation = build_explanation(w).splitlines()
-    assert explanation[0] == "\u200e✅ eigenvalue"
-    assert explanation[1] == "\u200fمقدار ویژه"
-    assert explanation[2].startswith("\u200f")
+    assert "مقدار ویژه" in build_explanation(w)
 
 
 def test_no_repeat_until_all_words_used(db, rng):

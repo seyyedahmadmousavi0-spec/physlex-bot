@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from .db import DB, Chat
-from .textutil import LRM, RLM, clip, norm_fa
+from .textutil import clip, norm_fa
 from .words import CATEGORIES, MAX_DEF_EN_FOR_QUIZ, Word
 
 DIRECTIONS = ("en2fa", "fa2en", "def2term")
@@ -17,6 +17,12 @@ HEADERS = {
     "review": ("🔁 مرور", "Review Time"),
     "practice": ("🎲 تمرین", "Practice"),
 }
+
+# A direction mark sets the line's base direction; an isolate keeps its punctuation
+# with the text if a Telegram client lays out adjacent lines as one paragraph.
+LTR_LINE = "\u200e\u2066"
+RTL_LINE = "\u200f\u2067"
+END_ISOLATE = "\u2069"
 
 REVIEW_INTERVALS_DAYS = [3, 7, 14]      # stage 1, 2, 3
 REVIEW_PASS_RATE = 0.6
@@ -57,29 +63,25 @@ def build_question(word: Word, direction: str, kind: str) -> str:
     cat_fa, _cat_en, emoji = CATEGORIES.get(word.category, ("", "", "🔹"))
     title_fa, title_en = HEADERS.get(kind, HEADERS["practice"])
     if direction == "en2fa":
-        label, stem = f"{LRM}🇬🇧", word.term
+        label, stem = f"{LTR_LINE}🇬🇧 ", word.term
         prompt_fa, prompt_en = "معادل فارسی کدام است؟", "What is the Persian equivalent?"
     elif direction == "fa2en":
-        label, stem = f"{RLM}🇮🇷", word.fa
+        label, stem = f"{RTL_LINE}🇮🇷 ", word.fa
         prompt_fa, prompt_en = "معادل انگلیسی کدام است؟", "Which English term is this?"
     elif direction == "def2term":
-        label, stem = f"{LRM}🧠", word.def_en
+        label, stem = f"{LTR_LINE}🧠 ", word.def_en
         prompt_fa, prompt_en = "کدام اصطلاح با این تعریف می‌خواند؟", "Which term matches this definition?"
     else:
         raise ValueError(f"unknown direction {direction!r}")
-    head = f"{RLM}{title_fa}\n{LRM}{title_en}\n{RLM}{emoji} {cat_fa}\n\n{label} "
-    tail = f"\n\n{RLM}{prompt_fa}\n{LRM}{prompt_en}"
+    head = f"{RTL_LINE}{title_fa} · {emoji} {cat_fa} · {prompt_fa}{END_ISOLATE}\n{label}"
+    tail = f"{END_ISOLATE}\n{LTR_LINE}{title_en} · {prompt_en}{END_ISOLATE}"
     return head + clip(" ".join(stem.splitlines()), Q_LIMIT - len(head) - len(tail)) + tail
 
 
-def build_explanation(word: Word, *, pronunciation: str = "") -> str:
-    term = " ".join(word.term.splitlines())
-    equivalent = " ".join(word.fa.splitlines())
-    text = f"{LRM}✅ {term}\n{RLM}{equivalent}"
-    if pronunciation:
-        text += " · 🗣 " + " ".join(pronunciation.splitlines())
+def build_explanation(word: Word) -> str:
+    text = f"✅ {word.term} = {word.fa}"
     if word.def_fa:
-        text += f"\n{RLM}{word.def_fa}"
+        text += f"\n{word.def_fa}"
     return clip(text, EXPL_LIMIT, max_newlines=2)
 
 
