@@ -76,7 +76,7 @@ def gate(app, chat, uid, text):
         return True, replies
 
 
-def callback(app, data, uid=OWNER, context=None):
+def callback(app, data, uid=OWNER, context=None, chat_type="private"):
     out = {}
 
     async def answer(*a, **k):
@@ -86,7 +86,8 @@ def callback(app, data, uid=OWNER, context=None):
         out["text"], out["kb"] = text, k.get("reply_markup")
     q = SimpleNamespace(data=data, from_user=SimpleNamespace(id=uid), answer=answer, edit_message_text=edit)
     context = context or ctx(app)
-    run(owner_panel.on_callback(SimpleNamespace(callback_query=q), context))
+    chat = FakeChat(id=uid if chat_type == "private" else -500, type=chat_type)
+    run(owner_panel.on_callback(SimpleNamespace(callback_query=q, effective_chat=chat), context))
     return out, context
 
 
@@ -176,6 +177,30 @@ def test_scheduler_only_serves_approved_groups(app, db, panel):
     panel.set_status(-2, "approved")
     run(engine.run_tick(app, D + timedelta(minutes=1)))
     assert [c for c, _ in app.bot.polls] == [-1, -2]
+
+
+def test_revocation_stops_existing_quiz_answers_and_reveal(app, db, panel):
+    chat = db.upsert_chat(-500, "Other Group", "supergroup", None, "20:00")
+    panel.upsert_request(-500, chat.title, chat.type, 5, "Inviter")
+    panel.set_status(-500, "approved")
+    poll = run(engine.send_daily(app, chat, D))
+
+    callback(app, "op:rv:-500")
+    poll_answer = SimpleNamespace(poll_id=poll.poll_id)
+    with pytest.raises(ApplicationHandlerStop):
+        run(owner_panel.gate(SimpleNamespace(poll_answer=poll_answer), ctx(app)))
+    app.bot.sent.clear()
+    run(engine.reveal_due(app, D + timedelta(hours=4)))
+    assert app.bot.sent == []
+    assert app.bot.stopped == []
+    assert not db.get_poll(poll.poll_id).revealed
+
+
+def test_owner_buttons_only_work_in_private_chat(app, panel):
+    panel.upsert_request(-500, "Other Group", "supergroup", 5, "Inviter")
+    output, _ = callback(app, "op:ap:-500", chat_type="supergroup")
+    assert output["answer"][1]["show_alert"]
+    assert panel.status(-500) == "pending"
 
 
 def test_toggle_approval_mode(app, db, panel):

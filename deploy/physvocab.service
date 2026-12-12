@@ -1,0 +1,16 @@
+# /etc/systemd/system/physvocab.service
+# مسیرها و نام کاربر را با سیستم خودتان تطبیق دهید.
+[Unit]
+Description=Physics vocabulary Telegram bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=botuser
+WorkingDirectory=/opt/physics-vocab-bot
+ExecStart=/opt/physics-vocab-bot/.venv/bin/python -m physvocab
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

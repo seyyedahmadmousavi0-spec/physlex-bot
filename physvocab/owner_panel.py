@@ -354,8 +354,16 @@ def _name(user) -> str:
 async def gate(update: Update, context) -> None:
     """Block every command in a group that the owner has not approved."""
     p = _panel(context)
-    chat, msg = update.effective_chat, update.message
-    if p is None or chat is None or chat.type not in GROUP_TYPES or msg is None:
+    if p is None:
+        return
+    answer = getattr(update, "poll_answer", None)
+    if answer is not None:
+        poll = p.db.get_poll(answer.poll_id)
+        if poll and poll.chat_id < 0 and not p.is_approved(poll.chat_id):
+            raise ApplicationHandlerStop
+        return
+    chat, msg = update.effective_chat, update.effective_message
+    if chat is None or chat.type not in GROUP_TYPES or msg is None:
         return
     if not (msg.text or "").startswith("/") or p.is_approved(chat.id):
         return
@@ -538,7 +546,8 @@ async def _show(q, text: str, kb: Markup | None = None) -> None:
 async def on_callback(update: Update, context) -> None:
     q = update.callback_query
     p = _panel(context)
-    if p is None or q.from_user.id not in p.owners:
+    chat = update.effective_chat
+    if p is None or q.from_user.id not in p.owners or chat is None or chat.type != "private":
         await q.answer("⛔️ فقط مالک ربات", show_alert=True)
         return
     parts = q.data.split(":")
@@ -582,7 +591,9 @@ async def on_callback(update: Update, context) -> None:
     elif act == "pn" and cid is not None:
         chat = p.db.get_chat(cid)
         now = engine.now_local(p.cfg)
-        if chat is None:
+        if not p.is_approved(cid):
+            note = "این گروه مجوز فعال ندارد."
+        elif chat is None:
             note = "این گروه هنوز /setup نشده."
         elif p.db.daily_poll_for_day(cid, now.date().isoformat()):
             note = "کوییز امروز قبلاً ارسال شده است."
@@ -646,6 +657,9 @@ async def on_callback(update: Update, context) -> None:
 # installation
 # ---------------------------------------------------------------------------
 def install(app) -> Panel | None:
+    installed = app.bot_data.get("owner_panel")
+    if installed is not None:
+        return installed
     cfg = app.bot_data["cfg"]
     if not cfg.owner_ids:
         log.warning("owner_panel: OWNER_IDS is empty – the panel and the approval gate are DISABLED")
@@ -657,6 +671,15 @@ def install(app) -> Panel | None:
     def approved_only(enabled_only: bool = True):
         return [c for c in p.raw_list_chats(enabled_only) if p.is_approved(c.chat_id)]
     p.db.list_chats = approved_only
+
+    original_reveal_poll = _ORIGINALS.setdefault("reveal_poll", engine.reveal_poll)
+
+    async def reveal_approved(application, poll, today=None):
+        panel = application.bot_data.get("owner_panel")
+        if panel is None or panel.is_approved(poll.chat_id):
+            await original_reveal_poll(application, poll, today)
+
+    engine.reveal_poll = reveal_approved
 
     # 2) Persian pronunciation inside poll explanations and answer posts
     #    (always wrap the *original* functions, so calling install() twice never stacks patches)
