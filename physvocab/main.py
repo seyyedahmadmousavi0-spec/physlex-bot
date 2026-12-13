@@ -79,6 +79,12 @@ def build_application(cfg: Config, db: DB) -> Application:
         admin_gate = None
     if admin_gate is not None:
         admin_gate.install(app)
+    try:                                    # optional add-on: /setreveal (answer time per group)
+        from . import reveal_time
+    except ImportError:
+        reveal_time = None
+    if reveal_time is not None:
+        reveal_time.install(app)
     return app
 
 

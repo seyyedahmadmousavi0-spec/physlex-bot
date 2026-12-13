@@ -253,7 +253,7 @@ def group_text(p: Panel, chat_id: int) -> str:
         lines += [f"ربات: {'فعال ▶️' if chat.enabled else 'متوقف ⏸'} · ساعت {fa_num(chat.quiz_time)}",
                   "شاخه‌ها: " + ("همه" if not cats else esc("، ".join(CATEGORIES[c][0] for c in CATEGORIES if c in cats))),
                   "سطح‌ها: " + ("همه" if not chat.level_set else esc("، ".join(LEVELS[c] for c in LEVELS if c in chat.level_set)))]
-        lines.append(texts.reveal_line(chat.quiz_time, p.cfg.reveal_after_min))
+        lines.append(texts.reveal_line(chat.quiz_time, engine.reveal_minutes(p.cfg, chat_id, chat.quiz_time)))
     lines += ["", f"📊 کوییز: {fa_num(st['polls'])} · پاسخ: {fa_num(st['answers'])} · "
                   f"شرکت‌کننده: {fa_num(st['users'])} · آخرین: {esc(st['last'])}"]
     if g["requested_by_name"]:

@@ -47,6 +47,42 @@ async def send_quiz_poll(bot, chat_id: int, thread_id: int | None, quiz):
     )
 
 
+# Optional hook used by the reveal_time add-on: callable(chat_id) -> "HH:MM" | None
+REVEAL_CLOCK_FOR = None
+MIN_REVEAL_GAP_MIN = 10
+
+
+def _reveal_clock(chat_id: int) -> str | None:
+    if REVEAL_CLOCK_FOR is None:
+        return None
+    try:
+        return REVEAL_CLOCK_FOR(chat_id) or None
+    except Exception:
+        log.exception("REVEAL_CLOCK_FOR failed")
+        return None
+
+
+def reveal_due_at(cfg: Config, chat_id: int, sent_local: datetime) -> datetime:
+    """When the answer of a quiz sent at *sent_local* is published."""
+    clock = _reveal_clock(chat_id)
+    if clock:
+        h, m = parse_hhmm(clock)
+        cand = sent_local.replace(hour=h, minute=m, second=0, microsecond=0)
+        if cand <= sent_local:
+            cand += timedelta(days=1)
+        return max(cand, sent_local + timedelta(minutes=MIN_REVEAL_GAP_MIN))
+    return sent_local + timedelta(minutes=cfg.reveal_after_min)
+
+
+def reveal_minutes(cfg: Config, chat_id: int, quiz_time: str) -> int:
+    """Answer window in minutes for display (/settings, panel)."""
+    clock = _reveal_clock(chat_id)
+    if clock:
+        (rh, rm), (qh, qm) = parse_hhmm(clock), parse_hhmm(quiz_time)
+        return (rh * 60 + rm - (qh * 60 + qm)) % 1440 or 1440
+    return cfg.reveal_after_min
+
+
 def now_local(cfg: Config) -> datetime:
     return datetime.now(cfg.tz)
 
@@ -178,7 +214,7 @@ async def reveal_due(app, now: datetime) -> None:
             sent = datetime.fromisoformat(poll.sent_at)
         except ValueError:
             continue
-        if now < sent + timedelta(minutes=cfg.reveal_after_min):
+        if now < reveal_due_at(cfg, poll.chat_id, sent.astimezone(cfg.tz)):
             continue
         try:
             await reveal_poll(app, poll, now.date())
