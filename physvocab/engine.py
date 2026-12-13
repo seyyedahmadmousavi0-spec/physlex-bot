@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import os
 import random
 from datetime import date, datetime, timedelta, timezone
 
@@ -25,6 +26,26 @@ _attempts: dict = {}
 # PTB >= 22.8 / Bot API 9.6 replaced correct_option_id with correct_option_ids.
 _USES_IDS = "correct_option_ids" in inspect.signature(Bot.send_poll).parameters
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
+# Pin every daily quiz (needs the bot to be an admin with the "Pin messages" right). PIN_QUIZ=0 in .env turns it off.
+PIN_QUIZ = os.getenv("PIN_QUIZ", "1").strip().lower() not in {"0", "false", "no"}
+
+
+async def pin_quiz(bot, chat_id: int, message_id: int) -> None:
+    if not PIN_QUIZ:
+        return
+    try:
+        await bot.pin_chat_message(chat_id, message_id, disable_notification=True)
+    except TelegramError as e:
+        log.warning("cannot pin the quiz in %s (bot must be an admin with 'Pin messages'): %s", chat_id, e)
+
+
+async def unpin_quiz(bot, chat_id: int, message_id: int) -> None:
+    if not PIN_QUIZ:
+        return
+    try:
+        await bot.unpin_chat_message(chat_id, message_id)
+    except TelegramError as e:
+        log.info("quiz %s in %s was not unpinned: %s", message_id, chat_id, e)
 
 
 _SEND_POLL_PARAMS = inspect.signature(Bot.send_poll).parameters
