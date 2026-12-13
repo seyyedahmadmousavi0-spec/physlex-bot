@@ -384,7 +384,7 @@ async def cmd_setup(update: Update, context) -> None:
 async def cmd_settings(update: Update, context) -> None:
     db = _db(context)
     chat = db.get_chat(update.effective_chat.id)
-        await reply(update, texts.settings_text(chat, len(eligible_words(db, chat)), _cfg(context).reveal_after_min))
+    await reply(update, texts.settings_text(chat, len(eligible_words(db, chat)), _cfg(context).reveal_after_min))
 
 
 @admin_group_only
