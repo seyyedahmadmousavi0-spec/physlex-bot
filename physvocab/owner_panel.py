@@ -20,7 +20,7 @@ from telegram.error import BadRequest, Forbidden, TelegramError
 from telegram.ext import (ApplicationHandlerStop, CallbackQueryHandler, ChatMemberHandler, CommandHandler,
                           MessageHandler, TypeHandler, filters)
 
-from . import engine, quiz
+from . import engine, quiz, texts
 from .config import normalize_hhmm
 from .textutil import clip, esc, fa_num
 from .words import CATEGORIES, LEVELS
