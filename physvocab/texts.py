@@ -139,15 +139,26 @@ def stats_text(name: str, correct: int, answered: int, streak: int, rank) -> str
     return "\n".join(lines)
 
 
-def settings_text(chat: Chat, n_words: int) -> str:
+def reveal_line(quiz_time: str, minutes: int) -> str:
+    """'⏳ فرصت پاسخ: ۷ ساعت · انتشار پاسخ ساعت ۲۳:۰۰'"""
+    h, m = (int(x) for x in quiz_time.split(":"))
+    total = h * 60 + m + int(minutes)
+    clock = fa_num(f"{total // 60 % 24:02d}:{total % 60:02d}") + (" فردا" if total >= 1440 else "")
+    span = f"{fa_num(minutes // 60)} ساعت" if minutes % 60 == 0 else f"{fa_num(minutes)} دقیقه"
+    return f"⏳ فرصت پاسخ: {span} · انتشار پاسخ ساعت {clock}"
+
+
+def settings_text(chat: Chat, n_words: int, reveal_after_min: int | None = None) -> str:
     cats = chat.category_set
     cat_names = "همه" if not cats else "، ".join(CATEGORIES[c][0] for c in CATEGORIES if c in cats)
     lvls = chat.level_set
     lvl_names = "همه" if not lvls else "، ".join(LEVELS[c] for c in LEVELS if c in lvls)
     state = "فعال ✅" if chat.enabled else "متوقف ⏸"
+    reveal = f"{reveal_line(chat.quiz_time, reveal_after_min)}\n" if reveal_after_min else ""
     return (f"⚙️ <b>تنظیمات این گروه</b>\n\n"
             f"وضعیت: {state}\n"
             f"ساعت کوییز روزانه: {fa_num(chat.quiz_time)} (به وقت تهران)\n"
+            f"{reveal}"
             f"شاخه‌ها: {esc(cat_names)}\n"
             f"سطح‌ها: {esc(lvl_names)}\n"
             f"تعداد واژه‌های در دسترس: {fa_num(n_words)}")
