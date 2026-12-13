@@ -26,6 +26,7 @@ _attempts: dict = {}
 # PTB >= 22.8 / Bot API 9.6 replaced correct_option_id with correct_option_ids.
 _USES_IDS = "correct_option_ids" in inspect.signature(Bot.send_poll).parameters
 NO_PREVIEW = LinkPreviewOptions(is_disabled=True)
+
 # Pin every daily quiz (needs the bot to be an admin with the "Pin messages" right). PIN_QUIZ=0 in .env turns it off.
 PIN_QUIZ = os.getenv("PIN_QUIZ", "1").strip().lower() not in {"0", "false", "no"}
 
@@ -129,7 +130,7 @@ async def send_daily(app, chat: Chat, now: datetime, rng: random.Random | None =
     db.add_poll(msg.poll.id, chat.chat_id, msg.message_id, word.id, plan.direction, plan.kind,
                 quiz.correct_idx, now.date().isoformat(),
                 now.astimezone(timezone.utc).isoformat(timespec="seconds"), chat.thread_id)
-          await pin_quiz(app.bot, chat.chat_id, msg.message_id)
+    await pin_quiz(app.bot, chat.chat_id, msg.message_id)
     if plan.kind == "daily":
         db.mark_used(chat.chat_id, word.id)
     db.set_plan(chat.chat_id, None, None, None)
@@ -210,7 +211,7 @@ async def reveal_poll(app, poll: PollRow, today: date | None = None) -> None:
         correct = int(stopped.options[poll.correct_idx].voter_count)
     except (BadRequest, Forbidden) as e:     # already closed / message deleted
         log.info("stop_poll %s: %s – using stored answers", poll.poll_id, e)
-                  await unpin_quiz(app.bot, poll.chat_id, poll.message_id)
+    await unpin_quiz(app.bot, poll.chat_id, poll.message_id)
     rows = db.answers_for_poll(poll.poll_id)
     if total is None:
         total, correct = len(rows), sum(r["is_correct"] for r in rows)
