@@ -20,7 +20,7 @@ from telegram.error import BadRequest, Forbidden, TelegramError
 from telegram.ext import (ApplicationHandlerStop, CallbackQueryHandler, ChatMemberHandler, CommandHandler,
                           MessageHandler, TypeHandler, filters)
 
-from . import engine, quiz, texts
+from . import engine, owner_ui, quiz, texts
 from .config import normalize_hhmm
 from .textutil import clip, esc, fa_num
 from .words import CATEGORIES, LEVELS
@@ -70,7 +70,8 @@ class Panel:
         self.app = app
         self.db = app.bot_data["db"]
         self.cfg = app.bot_data["cfg"]
-        self.owners = set(self.cfg.owner_ids)
+        self.env_owners = frozenset(self.cfg.owner_ids)
+        self.owners = set(self.env_owners)
         self.raw_list_chats = self.db.list_chats
         self.db.conn.executescript(SCHEMA)
         self.db.conn.commit()
@@ -78,6 +79,7 @@ class Panel:
         self.pron = load_pronunciations(path)
         self.last_notice: dict = {}
         self.adopt_existing_groups()
+        owner_ui.sync_runtime_prefs(self)
 
     # -- settings --------------------------------------------------------
     def get_setting(self, key: str, default: str = "") -> str:
@@ -222,6 +224,7 @@ def home_kb(p: Panel) -> Markup:
     return Markup([
         [Btn("📊 آمار", callback_data="op:st"), Btn("👥 گروه‌ها", callback_data="op:gl:all:0")],
         [Btn(f"⏳ در انتظار ({fa_num(pend)})", callback_data="op:gl:pe:0"), Btn("📣 پیام همگانی", callback_data="op:bc")],
+        [Btn("📚 واژه‌ها و تلفظ", callback_data="ou:wm"), Btn("👑 تنظیمات مدیر اصلی", callback_data="ou:om")],
         [Btn("⚙️ تنظیمات", callback_data="op:set"), Btn("📤 خروجی CSV", callback_data="op:ex")],
     ])
 
@@ -273,12 +276,18 @@ def group_kb(p: Panel, chat_id: int) -> Markup:
         rows.append([Btn("⛔️ لغو مجوز", callback_data=f"op:rv:{chat_id}")])
     if st in ("pending", "approved"):
         rows[-1].append(Btn("❌ رد", callback_data=f"op:rj:{chat_id}"))
+    if p.db.get_chat(chat_id) is None and st == "approved":
+        rows.append([Btn("🚀 فعال‌سازی گروه (/setup)", callback_data=f"ou:gsetup:{chat_id}")])
     if p.db.get_chat(chat_id) is not None and st == "approved":
         chat = p.db.get_chat(chat_id)
+        sug_n = len(p.db.pending_suggestions(chat_id))
         rows.append([Btn("⏸ توقف" if chat.enabled else "▶️ ادامه", callback_data=f"op:tg:{chat_id}"),
                      Btn("📤 ارسال کوییز امروز", callback_data=f"op:pn:{chat_id}")])
         rows.append([Btn("⏰ تغییر ساعت", callback_data=f"op:tm:{chat_id}"),
                      Btn("💬 پیام به گروه", callback_data=f"op:ms:{chat_id}")])
+        rows.append([Btn("⚙️ تنظیمات کامل گروه", callback_data=f"ou:gs:{chat_id}"),
+                     Btn("🧠 کوییز و کلمه بعدی", callback_data=f"ou:gq:{chat_id}")])
+        rows.append([Btn(f"📥 پیشنهادهای در انتظار ({fa_num(sug_n)})", callback_data=f"ou:sg:{chat_id}:0")])
     rows.append([Btn("🚫 مسدود و خروج", callback_data=f"op:bl:{chat_id}"),
                  Btn("🚪 فقط خروج", callback_data=f"op:lv:{chat_id}")])
     rows.append([Btn("⬅️ فهرست", callback_data="op:gl:all:0"), Btn("🏠 خانه", callback_data="op:home")])
@@ -497,6 +506,8 @@ async def on_text(update: Update, context) -> None:
     p = await _owner_only(update, context)
     if not p:
         return
+    if await owner_ui.handle_pv_text(p, update, context):
+        return
     state = context.user_data.get("op_await")
     if not state:
         return
@@ -594,13 +605,13 @@ async def on_callback(update: Update, context) -> None:
         await _show(q, note + "\n\n" + group_text(p, cid), group_kb(p, cid))
     elif act == "tm" and cid is not None:
         context.user_data["op_await"] = {"kind": "time", "chat_id": cid}
-        await _show(q, "⏰ ساعت جدید را بفرستید (مثلاً 21:30) — لغو: /cancel")
+        await _show(q, "⏰ ساعت جدید را بفرستید (مثلاً 21:30):", owner_ui._cancel_btn(f"ou:gs:{cid}"))
     elif act == "ms" and cid is not None:
         context.user_data["op_await"] = {"kind": "msg", "chat_id": cid}
-        await _show(q, "💬 متن پیام برای این گروه را بفرستید — لغو: /cancel")
+        await _show(q, "💬 متن پیام برای این گروه را بفرستید:", owner_ui._cancel_btn(f"op:gv:{cid}"))
     elif act == "bc":
         context.user_data["op_await"] = {"kind": "bc"}
-        await _show(q, "📣 متن پیام همگانی (برای همه‌ی گروه‌های تأییدشده) را بفرستید — لغو: /cancel")
+        await _show(q, "📣 متن پیام همگانی (برای همه‌ی گروه‌های تأییدشده) را بفرستید:", owner_ui._cancel_btn("op:home"))
     elif act == "bcc":
         text = context.user_data.pop("op_bc", None)
         if not text:
@@ -620,6 +631,7 @@ async def on_callback(update: Update, context) -> None:
     elif act == "set":
         on = p.require_approval
         kb = Markup([[Btn("🔓 خاموش کردن تأیید" if on else "🔒 روشن کردن تأیید", callback_data="op:sa")],
+                     [Btn("👑 تنظیمات کامل مدیر اصلی", callback_data="ou:om")],
                      [Btn("🏠 خانه", callback_data="op:home")]])
         await _show(q, "⚙️ <b>تنظیمات</b>\n\nحالت تأیید گروه: " + ("روشن 🔒" if on else "خاموش 🔓") +
                     "\nروشن: هر گروه جدید باید تأیید شما را بگیرد.\nخاموش: همه‌ی گروه‌ها (به‌جز مسدودها) آزادند.", kb)
@@ -668,6 +680,7 @@ def install(app) -> Panel | None:
                      "pronounce": cmd_pronounce_fa}.items():
         app.add_handler(CommandHandler(name, fn), group=-1)
     app.add_handler(CallbackQueryHandler(on_callback, pattern=r"^op:"), group=-1)
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, on_text), group=-1)
+    app.add_handler(MessageHandler((filters.TEXT | filters.FORWARDED) & ~filters.COMMAND & filters.ChatType.PRIVATE, on_text), group=-1)
+    owner_ui.install_handlers(app, p)
     log.info("owner_panel installed (%d owner(s), approval %s)", len(p.owners), "ON" if p.require_approval else "OFF")
     return p
