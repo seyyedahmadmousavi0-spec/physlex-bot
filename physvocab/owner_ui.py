@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import random
+from datetime import timedelta
 from pathlib import Path
 
 from telegram import InlineKeyboardButton as Btn
@@ -15,7 +16,7 @@ from telegram import KeyboardButton, ReplyKeyboardMarkup, Update
 from telegram.error import BadRequest, TelegramError
 from telegram.ext import ApplicationHandlerStop, CallbackQueryHandler, CommandHandler
 
-from . import engine, quiz, texts
+from . import engine, jalali, quiz, texts
 from .config import normalize_hhmm, parse_hhmm
 from .quiz import build_quiz, ensure_plan, pick_direction
 from .textutil import clip, esc, fa_num
@@ -279,6 +280,34 @@ def levels_view(p, chat_id: int) -> tuple[str, Markup]:
 # ---------------------------------------------------------------------------
 # per-group quiz control (preview, skip, setnext, postnow, revealnow)
 # ---------------------------------------------------------------------------
+def _weekly_range_for(db, chat_id: int, today):
+    wstart = jalali.week_start(today)
+    if db.polls_between(chat_id, wstart.isoformat(), today.isoformat()):
+        return wstart, today
+    prev_start = wstart - timedelta(days=7)
+    prev_end = wstart - timedelta(days=1)
+    if db.polls_between(chat_id, prev_start.isoformat(), prev_end.isoformat()):
+        return prev_start, prev_end
+    return wstart, today
+
+
+async def _send_weekly_for_chat(app, p, chat, today) -> str:
+    start, end = _weekly_range_for(p.db, chat.chat_id, today)
+    if not p.db.polls_between(chat.chat_id, start.isoformat(), end.isoformat()):
+        return "empty"
+    if p.db.has_unrevealed(chat.chat_id, start.isoformat()):
+        return "unrevealed"
+    key = start.isoformat()
+    if not p.db.claim_event(chat.chat_id, "weekly", key):
+        return "already"
+    try:
+        ok = await engine.send_weekly(app, chat, start, end)
+    except Exception:
+        p.db.release_event(chat.chat_id, "weekly", key)
+        raise
+    return "sent" if ok else "empty"
+
+
 def group_quiz_view(p, chat_id: int, note: str = "") -> tuple[str, Markup]:
     chat = p.db.get_chat(chat_id)
     if chat is None:
@@ -310,6 +339,7 @@ def group_quiz_view(p, chat_id: int, note: str = "") -> tuple[str, Markup]:
         [Btn("📌 انتخاب دستی کلمه بعدی", callback_data=f"ou:qsn:{chat_id}")],
         [Btn("📤 ارسال فوری کوییز امروز", callback_data=f"ou:qpn:{chat_id}"),
          Btn("🔔 انتشار فوری پاسخ", callback_data=f"ou:qrv:{chat_id}")],
+        [Btn("📅 ارسال مرور هفتگی", callback_data=f"ou:qwk:{chat_id}")],
         [Btn("⬅️ بازگشت به گروه", callback_data=f"op:gv:{chat_id}"), Btn("🏠 خانه", callback_data="op:home")],
     ]
     return "\n".join(lines), Markup(rows)
@@ -551,6 +581,7 @@ def bulk_ops_view(p, note: str = "") -> tuple[str, Markup]:
     kb = Markup([
         [Btn("📤 ارسال کوییز امروز به گروه‌های منتظر", callback_data="ou:ombp")],
         [Btn("🔔 انتشار پاسخ تمام کوییزهای باز", callback_data="ou:ombr")],
+        [Btn("📅 ارسال مرور هفتگی به همه گروه‌ها", callback_data="ou:ombw")],
         [Btn("⏸ توقف موقت همه گروه‌ها", callback_data="ou:ombpa"),
          Btn("▶️ فعال‌سازی همه گروه‌ها", callback_data="ou:ombra")],
         [Btn("⬅️ تنظیمات مدیر اصلی", callback_data="ou:om"), Btn("🏠 خانه", callback_data="op:home")],
@@ -1045,6 +1076,27 @@ async def _dispatch_callback(update: Update, context, p, q, raw_data: str, answe
         t, kb = group_quiz_view(p, cid, note)
         await _show(q, t, kb)
         return
+    if act == "qwk":
+        cid = int(parts[2])
+        chat = p.db.get_chat(cid)
+        if chat is None:
+            note = "گروه هنوز /setup نشده."
+        else:
+            today = engine.now_local(p.cfg).date()
+            try:
+                res = await _send_weekly_for_chat(context.application, p, chat, today)
+                note = {
+                    "sent": "مرور هفتگی ارسال شد 📅✅",
+                    "already": "مرور این هفته قبلاً ارسال شده است.",
+                    "unrevealed": "هنوز کوییز بازی از این هفته باقی مانده؛ ابتدا پاسخ را منتشر کنید.",
+                    "empty": "در این هفته کوییزی برای گزارش وجود ندارد.",
+                }[res]
+            except TelegramError as e:
+                note = f"خطا در ارسال مرور هفتگی: {e}"
+        await ack()
+        t, kb = group_quiz_view(p, cid, note)
+        await _show(q, t, kb)
+        return
     if act == "qrv":
         cid = int(parts[2])
         now = engine.now_local(p.cfg)
@@ -1057,6 +1109,27 @@ async def _dispatch_callback(update: Update, context, p, q, raw_data: str, answe
                 note = "پاسخ کوییز امروز منتشر شد 🔔"
             except TelegramError as e:
                 note = f"خطا در انتشار پاسخ: {e}"
+        await ack()
+        t, kb = group_quiz_view(p, cid, note)
+        await _show(q, t, kb)
+        return
+    if act == "qwk":
+        cid = int(parts[2])
+        chat = p.db.get_chat(cid)
+        if chat is None:
+            note = "گروه هنوز /setup نشده."
+        else:
+            today = engine.now_local(p.cfg).date()
+            try:
+                res = await _send_weekly_for_chat(context.application, p, chat, today)
+                note = {
+                    "sent": "مرور هفتگی ارسال شد 📅✅",
+                    "already": "مرور این هفته قبلاً ارسال شده است.",
+                    "unrevealed": "هنوز کوییز بازی از این هفته باقی مانده؛ ابتدا پاسخ را منتشر کنید.",
+                    "empty": "در این هفته کوییزی برای گزارش وجود ندارد.",
+                }[res]
+            except TelegramError as e:
+                note = f"خطا در ارسال مرور هفتگی: {e}"
         await ack()
         t, kb = group_quiz_view(p, cid, note)
         await _show(q, t, kb)
@@ -1322,6 +1395,24 @@ async def _dispatch_callback(update: Update, context, p, q, raw_data: str, answe
                 bad += 1
         await ack()
         t, kb = bulk_ops_view(p, f"انتشار پاسخ‌های باز: {fa_num(ok)} موفق، {fa_num(bad)} خطا.")
+        await _show(q, t, kb)
+        return
+    if act == "ombw":
+        today = engine.now_local(p.cfg).date()
+        sent_n = skip_n = err_n = 0
+        for c in p.raw_list_chats(True):
+            if not p.is_approved(c.chat_id):
+                continue
+            try:
+                res = await _send_weekly_for_chat(context.application, p, c, today)
+                if res == "sent":
+                    sent_n += 1
+                else:
+                    skip_n += 1
+            except TelegramError:
+                err_n += 1
+        await ack()
+        t, kb = bulk_ops_view(p, f"ارسال مرور هفتگی: {fa_num(sent_n)} ارسال، {fa_num(skip_n)} تکراری/خالی، {fa_num(err_n)} خطا.")
         await _show(q, t, kb)
         return
     if act in {"ombpa", "ombra"}:

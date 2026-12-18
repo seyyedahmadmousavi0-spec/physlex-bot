@@ -164,6 +164,13 @@ def test_group_quiz_controls_and_suggestions_in_pv(full_app, db):
     cb(app, "ou:qrv:-100")
     assert any(m[0] == -100 and "پاسخ" in m[1] for m in app.bot.sent)
 
+    # Manual weekly summary from PV (claims event and skips duplicate)
+    out_w, _ = cb(app, "ou:qwk:-100")
+    assert "ارسال شد" in out_w["text"]
+    assert any(m[0] == -100 and "مرور هفتگی" in m[1] for m in app.bot.sent)
+    out_w2, _ = cb(app, "ou:qwk:-100")
+    assert "قبلاً ارسال شده" in out_w2["text"]
+
     # Suggestions moderation from PV
     sid = db.add_suggestion(-100, 99, "Bremsstrahlung", "تابش ترمزی", "", "Deceleration radiation")
     cb(app, f"ou:sga:-100:{sid}:nuclear")

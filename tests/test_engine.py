@@ -191,6 +191,20 @@ def test_weekly_summary_posted_once_after_reveal(app, db):
     assert len(app.bot.messages) == n_before + 1
 
 
+def test_weekly_summary_catches_up_past_midnight(app, db):
+    setup_chat(db)
+    friday = datetime(2026, 12, 11, 20, 0, tzinfo=TZ)
+    run(engine.run_tick(app, friday))
+    p = db.daily_poll_for_day(-100, friday.date().isoformat())
+    answer(db, p, 1, p.correct_idx)
+    run(engine.run_tick(app, friday + timedelta(hours=3, minutes=1)))
+    sat_early = datetime(2026, 12, 12, 1, 15, tzinfo=TZ)
+    n_before = len(app.bot.messages)
+    run(engine.run_tick(app, sat_early))
+    assert len(app.bot.messages) == n_before + 1
+    assert "واژه‌شناس هفته" in app.bot.messages[-1][1]
+
+
 def test_monthly_summary_on_first_of_jalali_month(app, db):
     setup_chat(db)
     # 1 Dey 1405 == 2026-12-22 ; previous month is Azar (22 Nov - 21 Dec)

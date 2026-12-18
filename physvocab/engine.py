@@ -270,13 +270,14 @@ async def send_weekly(app, chat: Chat, start: date, end: date) -> bool:
 
 async def weekly_due(app, now: datetime) -> None:
     db, cfg = _ctx(app)
-    if now.weekday() != cfg.weekly_weekday:
-        return
+    days_back = (now.weekday() - cfg.weekly_weekday) % 7
+    target_day = now.date() - timedelta(days=days_back)
     h, m = parse_hhmm(cfg.weekly_time)
-    start_t = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    start_t = now.replace(year=target_day.year, month=target_day.month, day=target_day.day,
+                          hour=h, minute=m, second=0, microsecond=0)
     if not (start_t <= now < start_t + timedelta(minutes=cfg.catchup_min)):
         return
-    wstart = jalali.week_start(now.date())
+    wstart = jalali.week_start(target_day)
     key = wstart.isoformat()
     for chat in db.list_chats():
         if db.has_unrevealed(chat.chat_id, wstart.isoformat()):
@@ -284,7 +285,7 @@ async def weekly_due(app, now: datetime) -> None:
         if not db.claim_event(chat.chat_id, "weekly", key):
             continue
         try:
-            await send_weekly(app, chat, wstart, now.date())
+            await send_weekly(app, chat, wstart, target_day)
         except Exception as e:
             db.release_event(chat.chat_id, "weekly", key)
             log.warning("weekly post for %s failed: %s", chat.chat_id, e)
