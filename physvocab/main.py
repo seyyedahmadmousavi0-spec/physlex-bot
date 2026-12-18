@@ -93,17 +93,28 @@ def main() -> None:
     logging.basicConfig(level=getattr(logging, cfg.log_level, logging.INFO),
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+    try:                                    # optional add-on: restore/sync SQLite on ephemeral hosts
+        from . import db_sync
+    except ImportError:
+        db_sync = None
+    if db_sync is not None:
+        db_sync.restore_if_missing(cfg.db_path)
     db = DB(cfg.db_path)
     n = load_vocabulary(db, cfg)
     log.info("Loaded %d words from %s", n, cfg.words_csv)
     app = build_application(cfg, db)
+    sync_runner = db_sync.start(cfg.db_path) if db_sync is not None else None
     try:                                    # optional add-on: HTTP health check for cloud hosts
         from . import keepalive
     except ImportError:
         keepalive = None
     if keepalive is not None:
         keepalive.start()
-    app.run_polling(allowed_updates=Update.ALL_TYPES)
+    try:
+        app.run_polling(allowed_updates=Update.ALL_TYPES)
+    finally:
+        if sync_runner is not None:
+            sync_runner.stop_and_flush()
 
 
 if __name__ == "__main__":
