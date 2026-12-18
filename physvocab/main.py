@@ -97,6 +97,12 @@ def main() -> None:
     n = load_vocabulary(db, cfg)
     log.info("Loaded %d words from %s", n, cfg.words_csv)
     app = build_application(cfg, db)
+    try:                                    # optional add-on: HTTP health check for cloud hosts
+        from . import keepalive
+    except ImportError:
+        keepalive = None
+    if keepalive is not None:
+        keepalive.start()
     app.run_polling(allowed_updates=Update.ALL_TYPES)
 
 
